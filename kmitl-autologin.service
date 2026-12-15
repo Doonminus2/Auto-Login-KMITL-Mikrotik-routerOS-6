@@ -1,0 +1,14 @@
+[Unit]
+Description=KMITL Auto-Login Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/kmitl-autologin.sh daemon
+Environment=KMITL_CONFIG_FILE=/etc/kmitl-autologin.env
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

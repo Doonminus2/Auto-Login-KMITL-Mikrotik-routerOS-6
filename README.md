@@ -1,85 +1,59 @@
-# KMITL Auto-Login for MikroTik RouterOS 6
+# KMITL Auto-Login for Linux Server
 
-A MikroTik script that keeps a RouterOS **v6** router logged in to the KMITL network.
+สคริปต์ Bash + `systemd` สำหรับทำ Auto-Login เครือข่าย KMITL บนเครื่อง Linux Server โดยพอร์ตการทำงานทั้งหมดมาจาก [Doonminus2/Auto-Login-KMITL-Mikrotik-routerOS-6](https://github.com/Doonminus2/Auto-Login-KMITL-Mikrotik-routerOS-6)
 
-This is a port of [CE-HOUSE/Auto-Login-KMITL-Mikrotik](https://github.com/CE-HOUSE/Auto-Login-KMITL-Mikrotik), which needs RouterOS v7.13+ because it parses JSON with `:deserialize`. Use the upstream script if your router runs v7.
+## ความสามารถ
+- **Auto-detect Interface / IP / MAC**: ตรวจจับ network interface, IPv4 และ MAC address อัตโนมัติ (หรือกำหนดเองได้ในไฟล์ config)
+- **URL-safe encoding**: ส่งข้อมูลด้วย `curl --data-urlencode` รองรับรหัสผ่านที่มีอักขระพิเศษ (`&`, `+`, `#`, `%` ฯลฯ)
+- **Auto-Start & Auto-Restart**: รันอัตโนมัติเมื่อเปิดเครื่องผ่าน `systemd`
+- **Heartbeat ทุก 1 นาที**: ตรวจสอบการเชื่อมต่อด้วย `generate_204` และส่ง heartbeat ไปที่ `nani.csc.kmitl.ac.th` (ถ้า endpoint heartbeat ล่มแต่เน็ตยังใช้ได้ จะไม่สั่ง login ซ้ำ)
+- **Session Check ทุก 9 ชั่วโมง**: ตรวจสอบซ้ำเมื่อครบ 9 ชั่วโมงและ login ใหม่หากหลุด
+- **ปลอดภัยกว่า**: แยกรหัสผ่านไว้ที่ `/etc/kmitl-autologin.env` พร้อมสิทธิ์ `chmod 600` (อ่านได้เฉพาะ root)
 
-| :warning: **Disclaimer:** This project is only an experiment on the KMITL authentication system and does not bypass the login system. You still log in with your own KMITL account. |
-| --- |
+## วิธีติดตั้งบนเครื่อง Server
 
-## What changed from upstream
-
-1. `ParseJSON` is rewritten with `:find` and `:pick`, so it runs on v6.
-2. A login counts as successful only when the reply contains `"success":true`. An HTML error page is now logged as a failure.
-3. Leaving the IP empty during setup makes the script use the WAN IP that the DHCP client got on `ether1`.
-4. The heartbeat logs in again only when the internet check fails. If the `nani.csc.kmitl.ac.th` heartbeat endpoint is unreachable (it was on 2026-11-11), the script logs it at debug level and does nothing else. Upstream logs in again every minute in that case.
-
-Login endpoint, payload, heartbeat and schedulers are the same as upstream.
-
-## Requirements
-
-- MikroTik RouterOS **v6.43 or later** (tested target: 6.45.9 on RB951Ui-2nD)
-- `ether1` is the WAN port connected to the KMITL network
-
-## Install
-
-The router cannot reach GitHub before it is logged in, so copy the file to the router first.
-
-1. Download `Auto-Login-KMITL-v6.rsc` to your computer.
-2. Upload it to the router (or drag it into Winbox → Files):
-
+1. คัดลอกโฟลเดอร์นี้ไปที่เครื่อง Server (เช่นผ่าน `scp`):
    ```bash
-   scp Auto-Login-KMITL-v6.rsc admin@192.168.88.1:/
+   scp -r kmitl-auto-login-linux user@server-ip:~/
    ```
 
-3. Open a terminal on the router and import it:
-
+2. เข้าไปรันตัวติดตั้งบน Server:
+   ```bash
+   cd ~/kmitl-auto-login-linux
+   sudo bash install.sh
    ```
-   /import file-name=Auto-Login-KMITL-v6.rsc
-   ```
+   ระบบจะถาม Username (ไม่ต้องใส่ `@kmitl.ac.th`), Password, Interface และ IP (กด Enter ข้ามเพื่อให้ดึงอัตโนมัติได้)
 
-4. On first install the script asks for:
-   - **Username**: Student/Staff ID without `@kmitl.ac.th`
-   - **Password**: masked input
-   - **IP**: press Enter without typing to use the WAN IP from DHCP
+## คำสั่งใช้งานและตรวจสอบ
 
-If another device on your network already runs an auto-login script, stop it first so the two do not log in against each other.
+```bash
+# ดูสถานะ service
+sudo systemctl status kmitl-autologin
 
-## Usage
+# ดู log แบบ real-time
+sudo journalctl -u kmitl-autologin -f
 
-The script creates three schedulers:
+# ทดสอบเช็กสถานะเน็ต (logged-in / notLogin / noInternet)
+sudo /usr/local/bin/kmitl-autologin.sh check
 
-- **AutoLogin-AutoStart**: runs on boot and logs in once the link is up.
-- **AutoLogin-Heartbeat**: runs every minute to keep the session alive.
-- **AutoLogin-AutoReLogin**: checks every 9 hours and logs in again if the session expired.
+# สั่ง login ทันทีแบบ manual
+sudo /usr/local/bin/kmitl-autologin.sh login
 
-View logs:
-
+# แก้ไข username / password ภายหลัง
+sudo nano /etc/kmitl-autologin.env
+sudo systemctl restart kmitl-autologin
 ```
-/log print where message~"Auto-Login"
+
+## กรณีเจอปัญหา SSL Certificate
+หากเครื่อง Server ฟ้อง certificate error ตอนเชื่อมต่อไปที่ `portal.kmitl.ac.th:19008` ให้แก้ใน `/etc/kmitl-autologin.env`:
+```env
+KMITL_INSECURE=1
 ```
+แล้วสั่ง `sudo systemctl restart kmitl-autologin`
 
-## Config
-
-Change settings later in **System → Scripts → `AutoLogin-Config`**.
-
-| Name | Description |
-| :---: | --- |
-| `username` | Username without `@kmitl.ac.th` |
-| `password` | Password |
-| `ipaddress` | WAN IP. Leave as `""` to use the IP from DHCP on `ether1` |
-
-> **Security:** the password is stored in plain text in `AutoLogin-Config` and appears in `/export` output. Remove that line before sharing an export or committing it anywhere.
-
-## Troubleshooting
-
-- **`Network Error`**: the router could not reach `portal.kmitl.ac.th:19008`. Check that `ether1` has an IP and that DNS works.
-- **`Can not login... server-msg: ...`**: the portal rejected the login. Check username and password in `AutoLogin-Config`.
-- **`Can not login... server-msg:` with no message**: the portal replied with something that is not JSON (often an HTML page). Please open an issue with the log line.
-
-## Credit
-
-- [CE-HOUSE/Auto-Login-KMITL-Mikrotik](https://github.com/CE-HOUSE/Auto-Login-KMITL-Mikrotik): the v7 script this port is based on, and most of this README
-- [@ouoam](https://github.com/ouoam) for [KMITL-Auto-Authen-Mikrotik](https://github.com/ouoam/KMITL-Auto-Authen-Mikrotik), the original RouterOS script
-- Network Laboratory members for [Auto Authen KMITL](https://gitlab.com/networklab-kmitl/auto-authen-kmitl) (Python)
-- [@mayueeeee](https://github.com/mayueeeee) for [KMITL-Auto-Authen](https://github.com/mayueeeee/KMITL-Auto-Authen) (Go)
+## ถอนการติดตั้ง
+```bash
+sudo systemctl disable --now kmitl-autologin
+sudo rm -f /etc/systemd/system/kmitl-autologin.service /usr/local/bin/kmitl-autologin.sh /etc/kmitl-autologin.env
+sudo systemctl daemon-reload
+```
